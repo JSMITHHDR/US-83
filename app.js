@@ -489,13 +489,161 @@ function calculateRawIndexScore(
         return weightedFieldTotal;
     }
 
-    const futureVolumeFactor =
-        safeNumber(
-            row.futureVolumeFactor
+    const futureVolumeTier =
+        getFutureVolumeTier(
+            safeNumber(
+                row.futureVolumeFactor
+            )
         );
 
     return weightedFieldTotal
-        * futureVolumeFactor;
+        * futureVolumeTier;
+}
+
+// =====================================================
+// FUTURE VOLUME TIERS (1 = LOW, 2 = MEDIUM, 3 = HIGH)
+// =====================================================
+
+/*
+Segments are split into thirds (terciles) based on
+their Future Volume Factor. Breaks match Excel's
+PERCENTILE.INC at 1/3 and 2/3. The tier value
+(1, 2, or 3) is used as the score multiplier.
+*/
+
+let futureVolumeBreaks =
+    null;
+
+function percentileInc(
+    sortedValues,
+    percentile
+)
+{
+    const position =
+        (sortedValues.length - 1)
+        * percentile;
+
+    const lower =
+        Math.floor(
+            position
+        );
+
+    const upper =
+        Math.ceil(
+            position
+        );
+
+    return sortedValues[lower]
+        + (
+            sortedValues[upper]
+            - sortedValues[lower]
+        )
+        * (
+            position
+            - lower
+        );
+}
+
+function getFutureVolumeBreaks()
+{
+    if (
+        futureVolumeBreaks
+    )
+    {
+        return futureVolumeBreaks;
+    }
+
+    const valuesBySegment =
+        new Map();
+
+    state.indices.forEach(
+        function (index)
+        {
+            Object.entries(
+                index.rows
+            ).forEach(
+                function ([segmentId, row])
+                {
+                    if (
+                        !valuesBySegment.has(
+                            segmentId
+                        )
+                    )
+                    {
+                        valuesBySegment.set(
+                            segmentId,
+                            safeNumber(
+                                row.futureVolumeFactor
+                            )
+                        );
+                    }
+                }
+            );
+        }
+    );
+
+    const sortedValues =
+        Array.from(
+            valuesBySegment.values()
+        ).sort(
+            function (a, b)
+            {
+                return a - b;
+            }
+        );
+
+    if (
+        sortedValues.length === 0
+    )
+    {
+        futureVolumeBreaks =
+            {
+                low: 0,
+                high: 0
+            };
+
+        return futureVolumeBreaks;
+    }
+
+    futureVolumeBreaks =
+        {
+            low:
+                percentileInc(
+                    sortedValues,
+                    1 / 3
+                ),
+            high:
+                percentileInc(
+                    sortedValues,
+                    2 / 3
+                )
+        };
+
+    return futureVolumeBreaks;
+}
+
+function getFutureVolumeTier(
+    futureVolumeFactor
+)
+{
+    const breaks =
+        getFutureVolumeBreaks();
+
+    if (
+        futureVolumeFactor <= breaks.low
+    )
+    {
+        return 1;
+    }
+
+    if (
+        futureVolumeFactor <= breaks.high
+    )
+    {
+        return 2;
+    }
+
+    return 3;
 }
 
 // =====================================================
